@@ -59,7 +59,7 @@ function subscribeWaybillsPeriod() {
     wbUnsubs.push(db.collection(col).where("date", ">=", from).where("date", "<=", to)
       .onSnapshot((snap) => {
         if (wbLoadedKey !== key) return; // период уже сменили
-        assign(snap.docs.map((d) => ({ id: d.id, ...d.data(), _col: col })));
+        assign(snap.docs.map((d) => ({ id: d.id, ...d.data(), _col: col })).filter(s=>!s.voided));
         wbReady[flag] = true;
         softRender();
       }, (err) => { console.error("Путевые не загрузились (" + col + ")", err); wbReady[flag] = true; softRender(); }));

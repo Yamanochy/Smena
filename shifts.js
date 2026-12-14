@@ -40,7 +40,7 @@ function subscribeDriverData() {
   const listen = (col, assign) => {
     unsubs.push(db.collection(col).where("driverUid", "==", uid)
       .onSnapshot({ includeMetadataChanges: true }, (snap) => {
-        assign(snap.docs.map((d) => ({ id: d.id, ...d.data(), _col: col, _pending: d.metadata.hasPendingWrites })));
+        assign(snap.docs.map((d) => ({ id: d.id, ...d.data(), _col: col, _pending: d.metadata.hasPendingWrites })).filter(s=>!s.voided));
         myShifts = myOwnShifts.concat(myWaybills);
         softRender();
       }, (err) => console.error("Смены не загрузились (" + col + ")", err)));
@@ -619,7 +619,13 @@ function renderShiftForm() {
   };
 
   if (existing) {
-    card.querySelector("#sf-delete").onclick = () => {
+    const cancelButton = card.querySelector("#sf-delete");
+    if (existing._col === COL_OWN) cancelButton.textContent = "Как отменить смену";
+    cancelButton.onclick = () => {
+      if (existing._col === COL_OWN) {
+        alert("Для отмены напишите руководителю в чате дату смены. Он сможет отменить запись в Табеле с возможностью восстановления.");
+        return;
+      }
       if (!confirm(`Удалить смену за ${fmtRU(parseISO(existing.date))}?${contractor ? "" : " Начисление за неё пропадёт."}`)) return;
       db.collection(existing._col).doc(existing.id).delete()
         .catch((e) => toast("Не удалось удалить: " + (e.code === "permission-denied" ? "срок правки вышел или смену поправил руководитель." : e.message), true));

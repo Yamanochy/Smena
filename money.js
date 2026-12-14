@@ -22,7 +22,7 @@ function subscribeMoney() {
   // отбор по своему uid обязателен — правила отдают водителю только его авансы
   unsubs.push(db.collection("tabelAdvances").where("driverUid", "==", currentUser.uid)
     .onSnapshot((snap) => {
-      myAdvances = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      myAdvances = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(a=>!a.voided);
       softRender();
     }, (err) => console.error("Авансы не загрузились", err)));
 }
@@ -58,9 +58,8 @@ async function loadDosatuyMonth(year, month) {
     maint.forEach((d) => {
       const m = d.data();
       const workers = [m.primaryWorker, m.secondaryWorker].filter(Boolean);
-      const base = (m.type === "Ремонт" && m.repairPrice) ? Number(m.repairPrice) : 6000;
-      const share = workers.length === 2 ? Math.round(base / 2) : base;
-      workers.forEach((w) => { if (nameKey(w) === me) maintPay += share; });
+      const base = Number(m.repairPrice)>0 ? Number(m.repairPrice) : 6000;
+      workers.forEach((w,i) => { if (nameKey(w) === me) maintPay += workers.length === 1 ? base : i ? Math.floor(base/2) : Math.ceil(base/2); });
     });
     dosatuyByMonth[key] = { at: Date.now(), trips, maintPay, total: trips * 6000 + maintPay };
   } catch (e) {
@@ -83,6 +82,7 @@ function renderMoney() {
   const dz = dosatuyByMonth[selectedYear + "-" + selectedMonth];
   const dosatuy = dz && !dz.failed ? dz.total : 0;
 
+  if(!dz || dz.failed) wrap.appendChild(el("div","note note-gold",dz?.failed?"Досатуй не загружен. Итог предварительный.":"Досатуй загружается. Итог предварительный."));
   const t = driverMonthTotals();
   const advances = myAdvances
     .filter((a) => advanceInSelectedMonth(a, selectedYear, selectedMonth))
@@ -111,11 +111,11 @@ function renderMoney() {
     html += line("Начислено за смены", fmtMoney(t.pay), shiftsSub);
   }
   html += `<hr class="hr" />`;
-  html += line("Выдано авансом", advanced ? "− " + fmtMoney(advanced) : fmtMoney(0),
-    advances.length ? `${advances.length} ${plural(advances.length, "перевод", "перевода", "переводов")}` : "авансов не было");
+  html += line("Уже выплачено", advanced ? "− " + fmtMoney(advanced) : fmtMoney(0),
+    advances.length ? `${advances.length} ${plural(advances.length, "перевод", "перевода", "переводов")}` : "выплат не было");
   html += `
     <div class="px-4 py-4 flex items-end justify-between gap-3 border-t-2 ${remain < 0 ? "border-flare bg-flare/10" : "border-gold bg-gold/10"}">
-      <div class="eyebrow ${remain < 0 ? "t-bad" : "t-gold"}">${remain < 0 ? "Аванс больше начисленного на" : "Осталось получить"}</div>
+      <div class="eyebrow ${remain < 0 ? "t-bad" : "t-gold"}">${remain < 0 ? "Переплата" : "Осталось получить"}</div>
       <div class="num font-bold text-[26px] leading-none ${remain < 0 ? "t-bad" : ""}">${fmtMoney(Math.abs(remain))}</div>
     </div>`;
   sheet.innerHTML = html;
@@ -129,16 +129,16 @@ function renderMoney() {
       `${unsent} ${plural(unsent, "смена ещё не отправлена", "смены ещё не отправлены", "смен ещё не отправлено")} и в сумму пока не ${plural(unsent, "вошла", "вошли", "вошло")}.`));
   }
 
-  wrap.appendChild(el("div", "eyebrow pt-2", `Авансы за ${MONTHS_RU[selectedMonth].toLowerCase()}`));
+  wrap.appendChild(el("div", "eyebrow pt-2", `Выплаты за ${MONTHS_RU[selectedMonth].toLowerCase()}`));
   if (!advances.length) {
-    wrap.appendChild(el("div", "card empty", "За этот месяц авансов не было."));
+    wrap.appendChild(el("div", "card empty", "За этот месяц выплат не было."));
   } else {
     const card = el("div", "card rows");
     advances.forEach((a) => {
       const row = el("div", "px-4 py-3 flex items-center justify-between gap-3");
       row.innerHTML = `
         <div class="min-w-0">
-          <div class="t-strong">Переведено <span class="num">${a.date ? fmtRU(parseISO(a.date)) : "—"}</span></div>
+          <div class="t-strong">${a.paymentKind==="salary"?"Расчёт":"Аванс"} · <span class="num">${a.date ? fmtRU(parseISO(a.date)) : "—"}</span></div>
           ${a.note ? `<div class="text-xs t-soft truncate">${escapeHtml(a.note)}</div>` : ""}
         </div>
         <div class="num font-semibold t-gold shrink-0">${fmtMoney(a.amount)}</div>`;
@@ -148,7 +148,7 @@ function renderMoney() {
   }
 
   wrap.appendChild(el("div", "text-xs t-mute px-1",
-    "Аванс считается за тот месяц, за который выдан, даже если деньги пришли позже. Расчёт ведёт руководитель; если сумма не сходится — напиши в чат."));
+    "Выплата учитывается за тот месяц, за который выдан, даже если деньги пришли позже. Расчёт ведёт руководитель; если сумма не сходится — напиши в чат."));
 
   app.appendChild(wrap);
 }

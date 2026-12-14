@@ -200,6 +200,16 @@ async function sendOutboxItem(item, access) {
     }
   }
 
+  if (!contractor) {
+    const periods = await withTimeout(db.collection("nskConfig").doc("tabelPeriods").get({source:"server"}),15000);
+    const closed = d => periods.data()?.[String(d).slice(0,7)]?.closed;
+    if(closed(f.date)) throw permanentError("Месяц закрыт. Свяжитесь с руководителем.");
+    if(item.mode==="update"){
+      const prior=await withTimeout(ref.get({source:"server"}),15000);
+      if(closed(prior.data()?.date)||prior.data()?.voided)throw permanentError("Смена отменена или месяц закрыт. Свяжитесь с руководителем.");
+    }
+  }
+
   // фото: догружаем только те, что ещё не в облаке
   if (!Array.isArray(item.uploadedUrls)) item.uploadedUrls = [];
   for (let i = item.uploadedUrls.length; i < item.photoBlobs.length; i++) {
