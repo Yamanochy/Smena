@@ -13,12 +13,30 @@
 let myAdvances = [];       // авансы этого водителя
 let dosatuyByMonth = {};   // "2026-9" -> { at, total, trips, maintPay } — заработок в Досатуе
 let dosatuyLoading = {};
+let myTripRates = TripRates.initial, myRatesReady = false;
+
+function myTripPay(dates) {
+  return dates.reduce((sum, day) => sum + TripRates.amount(day, myTripRates), 0);
+}
 
 function resetMoneyState() {
+  myTripRates = TripRates.initial; myRatesReady = false;
   myAdvances = []; dosatuyByMonth = {}; dosatuyLoading = {};
 }
 
 function subscribeMoney() {
+  // Обновляем цены без повторной загрузки всех ТТН за месяц.
+  unsubs.push(TripRates.ref(db).onSnapshot({includeMetadataChanges: true}, snap => {
+    myRatesReady = false;
+    try {
+      if (snap.exists || !snap.metadata.fromCache) myTripRates = TripRates.read(snap);
+      myRatesReady = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+      for (const row of Object.values(dosatuyByMonth)) {
+        if (!row.failed) row.total = myTripPay(row.dates) + row.maintPay;
+      }
+    } catch { /* Дожидаемся корректного расписания. */ }
+    if (currentTab === "money") softRender();
+  }, () => { myRatesReady = false; if (currentTab === "money") softRender(); }));
   // отбор по своему uid обязателен — правила отдают водителю только его авансы
   unsubs.push(db.collection("tabelAdvances").where("driverUid", "==", currentUser.uid)
     .onSnapshot((snap) => {
@@ -36,7 +54,7 @@ function advanceInSelectedMonth(a, year, month) {
 }
 
 // Заработок этого же человека в Досатуе за месяц (если он ездит и там).
-// Формулы повторяют dosatuy-ref.js в Табеле: рейс 6 000 ₽, ТО 6 000 ₽
+// Формулы повторяют dosatuy-ref.js в Табеле: рейс по дате ТТН, ТО 6 000 ₽
 // на экипаж, ремонт — по цене из записи; на двоих делится пополам.
 // Читаем разово и держим 5 минут, а не подпиской — чтобы не тратить
 // лимит чтений базы на тех, кто в Досатуе не работает.
@@ -45,6 +63,7 @@ async function loadDosatuyMonth(year, month) {
   const cached = dosatuyByMonth[key];
   if (cached && Date.now() - cached.at < 5 * 60 * 1000) return;
   if (dosatuyLoading[key] || !currentAccess) return;
+  const request = dosatuyLoading;
   dosatuyLoading[key] = true;
   const prefix = `${year}-${pad2(month + 1)}-`;
   const me = nameKey(currentAccess.fullName);
@@ -53,20 +72,23 @@ async function loadDosatuyMonth(year, month) {
       db.collection("ttnDocs").where("ttnDate", ">=", prefix + "01").where("ttnDate", "<=", prefix + "31").get(),
       db.collection("maintenanceDocs").where("date", ">=", prefix + "01").where("date", "<=", prefix + "31").get(),
     ]);
-    let trips = 0, maintPay = 0;
-    ttn.forEach((d) => { if (nameKey(d.data().driverName) === me) trips += 1; });
+    if (request !== dosatuyLoading) return;
+    const dates = [];
+    let maintPay = 0;
+    ttn.forEach((d) => { if (nameKey(d.data().driverName) === me) dates.push(d.data().ttnDate); });
     maint.forEach((d) => {
       const m = d.data();
       const workers = [m.primaryWorker, m.secondaryWorker].filter(Boolean);
       const base = Number(m.repairPrice)>0 ? Number(m.repairPrice) : 6000;
       workers.forEach((w,i) => { if (nameKey(w) === me) maintPay += workers.length === 1 ? base : i ? Math.floor(base/2) : Math.ceil(base/2); });
     });
-    dosatuyByMonth[key] = { at: Date.now(), trips, maintPay, total: trips * 6000 + maintPay };
+    dosatuyByMonth[key] = { at: Date.now(), dates, trips: dates.length, maintPay, total: myTripPay(dates) + maintPay,
+      cached: ttn.metadata?.fromCache || maint.metadata?.fromCache };
   } catch (e) {
-    // нет доступа к данным Досатуя или нет сети — просто не показываем эту строку
+    if (request !== dosatuyLoading) return;
     dosatuyByMonth[key] = { at: Date.now(), failed: true, trips: 0, maintPay: 0, total: 0 };
   } finally {
-    dosatuyLoading[key] = false;
+    request[key] = false;
     if (appStarted && currentTab === "money") softRender();
   }
 }
@@ -83,6 +105,8 @@ function renderMoney() {
   const dosatuy = dz && !dz.failed ? dz.total : 0;
 
   if(!dz || dz.failed) wrap.appendChild(el("div","note note-gold",dz?.failed?"Досатуй не загружен. Итог предварительный.":"Досатуй загружается. Итог предварительный."));
+  if (dz && !dz.failed && (dz.cached || !myRatesReady))
+    wrap.appendChild(el("div","note note-gold","Данные Досатуя ещё не подтверждены. Итог предварительный."));
   const t = driverMonthTotals();
   const advances = myAdvances
     .filter((a) => advanceInSelectedMonth(a, selectedYear, selectedMonth))
