@@ -6,7 +6,7 @@
 // ============================================================
 
 const CACHE_PREFIX = "smena-";
-const VERSION = CACHE_PREFIX + "v7";
+const VERSION = CACHE_PREFIX + "v8";
 
 // ---------- счётчик непрочитанных для значка на иконке ----------
 function openBadgeDB() {
@@ -93,7 +93,7 @@ const CORE_ASSETS = [
   "./ui.css",
   "./firebase-config.js",
   "./settings.js",
-  "./app.js",
+  "./app.js?v=8",
   "./lists.js",
   "./install.js",
   "./outbox.js",
@@ -102,8 +102,8 @@ const CORE_ASSETS = [
   "./manager.js",
   "./people.js",
   "./catalog.js",
-  "./trip-rates.js?v=7",
-  "./money.js?v=7",
+  "./trip-rates.js?v=8",
+  "./money.js?v=8",
   "./chat.js",
   "./notifications.js",
   "./auth.js",

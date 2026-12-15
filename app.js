@@ -437,6 +437,7 @@ function render() {
   if (navBuiltFor !== allowedTabs().join(",")) buildNav();
   if (!allowedTabs().includes(currentTab)) currentTab = allowedTabs()[0];
   if (currentTab !== "chat") removeChatInputBar();
+  if (currentTab !== "money") stopDosatuyMonth();
 
   if (currentTab === "shifts") renderDriverShifts();
   else if (currentTab === "money") renderMoney();
